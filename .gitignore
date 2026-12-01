@@ -5,3 +5,7 @@ ios/App/Pods/
 *.jks
 .env
 .DS_Store
+dev/*.sqlite
+dev/*.sqlite-*
+*.xlsx
+.wrangler/

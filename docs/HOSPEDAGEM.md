@@ -1,47 +1,57 @@
-# Hospedagem — custo zero
+# Hospedagem — Cloudflare (plano gratuito)
 
-| Peça | Serviço | Custo |
+| Peça | Onde | Custo |
 |---|---|---|
-| Site (o app web) | **GitHub Pages** (este repositório) | Grátis (repositório público) |
-| Banco de dados + login | **Supabase** (plano Free) | Grátis |
-| App Android | Google Play Console | US$ 25, pagos uma vez |
-| App iOS | Apple Developer Program | US$ 99 por ano |
+| Site + API | Cloudflare Pages (pasta `app/` + `functions/`) | Grátis |
+| Banco de dados | Cloudflare D1 `dm-logistica` (já criado, estrutura aplicada) | Grátis (5 GB) |
 
-## 1. Site no GitHub Pages (já configurado)
+O banco **não pausa por inatividade**. Para um grupo pequeno de usuários, os limites gratuitos sobram com folga.
 
-O workflow `.github/workflows/pages.yml` publica a pasta `app/` a cada push na `main`.
+## Ligar o repositório (uma vez, cerca de 3 minutos)
 
-1. No GitHub: **Settings → Pages → Build and deployment → Source: GitHub Actions** (só precisa fazer isso uma vez).
-2. Acompanhe em **Actions**. O endereço fica assim:
-   **https://leandrodcarvalho.github.io/dm-logistica/**
+1. No painel do Cloudflare, abra **Workers & Pages → Create → Pages → Connect to Git**.
+2. Autorize o GitHub e escolha o repositório **leandrodcarvalho/dm-logistica**.
+3. Configure:
+   - **Project name:** `dm-logistica`. Com esse nome, o endereço fica `https://dm-logistica.pages.dev`.
+   - **Production branch:** `main`
+   - **Framework preset:** None
+   - **Build command:** deixe vazio
+   - **Build output directory:** `app`
+4. Clique em **Save and Deploy**.
 
-Sem o Supabase configurado, o site abre em **modo demonstração**. Os dados ficam no navegador de quem acessa e já vêm preenchidos. Isso basta para mostrar o sistema.
+O arquivo `wrangler.toml` já liga o banco D1 ao projeto, com o binding `DB`. Não é preciso configurar nada no painel.
 
-> Alternativas igualmente gratuitas: Cloudflare Pages, Netlify ou Vercel. Basta apontar para a pasta `app/`, sem nenhum comando de build.
+Depois disso, cada push na `main` publica sozinho. Branches geram endereços de pré-visualização.
 
-## 2. Banco real no Supabase (dados compartilhados entre todos)
+## Primeiro acesso
 
-1. Crie uma conta em https://supabase.com e depois **New project**. Região sugerida: *South America (São Paulo)*.
-2. **SQL Editor → New query**: cole e rode `supabase/schema.sql`.
-3. Na mesma tela, rode `supabase/seed.sql` (dados de exemplo; opcional).
-4. **Authentication → Sign In / Providers → Email**: desative *Allow new users to sign up*, para que ninguém se cadastre sozinho.
-5. **Authentication → Users → Add user → Create new user**: crie o gerente e os funcionários (marque *Auto Confirm User*).
-   Todo usuário novo nasce como **funcionário**. Para promover o primeiro gerente, rode no SQL Editor:
-   ```sql
-   update perfis set perfil = 'gerente', nome = 'Seu Nome' where email = 'seu@email.com';
-   ```
-   A partir daí, o próprio gerente muda perfis pela tela **Usuários**.
-6. **Project Settings → API**: copie a *Project URL* e a *anon public key* para `app/js/config.js`. Depois faça commit e push.
+Abra o endereço do site logo após o primeiro deploy. Com o banco vazio, a tela de login vira **"Primeiro acesso"**, e quem preencher essa tela cria o **administrador**. Faça isso imediatamente.
 
-Pronto: o site passa a usar o banco. Para ver o modo demo mesmo com o banco configurado, acesse com `?demo` no fim do endereço.
+A partir daí, o administrador cria os demais usuários no menu **Usuários**. Cada um troca a senha provisória no primeiro login.
 
-### Segurança
-- A *anon key* é pública por natureza. Quem protege os dados são as regras **RLS** do `schema.sql`:
-  - somente usuários logados e ativos leem os dados;
-  - somente gerentes alteram produtos, CDs e perfis;
-  - o saldo de estoque só muda pela função `registrar_movimentacao`, que valida saldo e perfil.
-- **Nunca** coloque a *service_role key* no app.
+## Backup
 
-### Limites do plano Free
-- Projetos sem atividade por 7 dias são **pausados**. Para reativar: Dashboard → projeto → *Resume project*. Para nunca pausar, o plano Pro custa US$ 25/mês.
-- 500 MB de banco por projeto: sobra muito para uma demo e até para operação pequena.
+O D1 guarda automaticamente 30 dias de histórico (*Time Travel*). Pelo painel (**D1 → dm-logistica → Time Travel**) dá para restaurar o banco a qualquer minuto desse período.
+
+Para levar uma cópia para fora:
+
+```bash
+npx wrangler d1 export dm-logistica --remote --output backup.sql
+```
+
+## Rodar no computador (sem Cloudflare)
+
+Requer Node 22.5 ou mais novo, sem `npm install`:
+
+```bash
+npm run dev    # http://localhost:8788 — banco local em dev/local.sqlite
+npm test       # testes da API
+```
+
+## Alterações futuras no banco
+
+Os comandos de `db/schema.sql` usam `IF NOT EXISTS`, então podem ser executados de novo sem perder dados. Para colunas novas, crie um arquivo em `db/` com o `ALTER TABLE` e execute com:
+
+```bash
+npx wrangler d1 execute dm-logistica --remote --file db/<arquivo>.sql
+```

@@ -35,7 +35,7 @@ jobs:
           npm i @capacitor/core@latest @capacitor/android@latest
           npm i -D @capacitor/cli@latest @capacitor/assets
           npx cap add android
-          npx capacitor-assets generate --android --iconBackgroundColor '#1f1b2e' --splashBackgroundColor '#1f1b2e'
+          npx capacitor-assets generate --android --iconBackgroundColor '#1b2233' --splashBackgroundColor '#1b2233'
           npx cap sync android
 
       - name: Compilar APK
@@ -43,19 +43,19 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
-          cp app/build/outputs/apk/debug/app-debug.apk ../DM-Logistic.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../DM-Logistica.apk
 
       - name: Publicar na release android-teste
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete android-teste -y --cleanup-tag || true
-          gh release create android-teste DM-Logistic.apk \
+          gh release create android-teste DM-Logistica.apk \
             --prerelease \
             --title "APK de teste — Android" \
-            --notes "Versão de teste gerada automaticamente a partir do commit ${GITHUB_SHA::7}. Baixe o DM-Logistic.apk no celular Android e instale (permita 'instalar apps desconhecidos')."
+            --notes "DM Logística — versão de teste gerada automaticamente a partir do commit ${GITHUB_SHA::7}. Baixe o DM-Logistica.apk no celular Android e instale (permita 'instalar apps desconhecidos')."
 
       - uses: actions/upload-artifact@v4
         with:
-          name: DM-Logistic-apk
-          path: DM-Logistic.apk
+          name: DM-Logistica-apk
+          path: DM-Logistica.apk
