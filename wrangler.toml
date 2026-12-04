@@ -1,0 +1,9 @@
+# Configuração do Cloudflare Pages (site + API) — lida automaticamente a cada deploy.
+name = "dm-logistica"
+pages_build_output_dir = "./app"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "dm-logistica"
+database_id = "9a07a0e6-a319-4be3-b026-c2fed3ecc810"

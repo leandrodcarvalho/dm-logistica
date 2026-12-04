@@ -25,7 +25,7 @@ npm run ios            # abre no Xcode (somente no Mac)
 
 Sempre que o código web mudar, rode `npm run mobile:sync` antes de gerar uma nova versão.
 
-> O app nativo usa o **Supabase** (seção 2 de `HOSPEDAGEM.md`). Em modo demo, cada aparelho teria dados próprios.
+> O app nativo abre o mesmo endereço do site (`server.url` em `capacitor.config.json`), com os mesmos dados e login. Se o endereço do Cloudflare for diferente de `dm-logistica.pages.dev`, ajuste esse campo.
 
 ---
 
@@ -53,12 +53,12 @@ Sempre que o código web mudar, rode `npm run mobile:sync` antes de gerar uma no
 
 1. Inscreva-se em https://developer.apple.com/programs. Como **organização**, a inscrição exige o número D-U-N-S, e o app aparece com o nome da empresa.
 2. **Sem Mac?** O [Codemagic](https://codemagic.io) tem plano gratuito com 500 minutos/mês de build em Mac na nuvem, suficiente para gerar e enviar versões.
-3. No Xcode: defina o *Bundle Identifier* `br.com.dmlogistic.app`, selecione o Team, use *Product → Archive* e depois *Distribute App*.
+3. No Xcode: defina o *Bundle Identifier* `br.com.dmlogistica.app`, selecione o Team, use *Product → Archive* e depois *Distribute App*.
 4. No App Store Connect: distribua primeiro pelo **TestFlight** (até 10 mil testadores, com revisão mais leve). Para uma demo, isso basta.
 5. Para a loja: prints de iPhone, política de privacidade e **conta de demonstração** para o revisor.
 
 ### ⚠️ Atenção na revisão da Apple
-- A Apple costuma **rejeitar apps que são "só um site embrulhado"** (diretriz 4.2). Ajuda ter recursos de app: leitor de **código de barras/QR** para movimentar estoque, notificações de estoque baixo, uso offline. O leitor de código de barras é o próximo passo natural para um app de estoque.
+- A Apple costuma **rejeitar apps que são "só um site embrulhado"** (diretriz 4.2). Ajuda ter recursos de app: leitor de **código de barras/QR** para movimentar estoque, notificações de estoque baixo, uso offline. O app já tem leitura de código de barras pela câmera, o que ajuda na revisão.
 - Apps de **uso interno** de uma empresa podem ir como **Custom App** (via Apple Business Manager) ou como **app não listado**, em vez de ficarem públicos na loja.
 
 ---

@@ -1,70 +1,52 @@
 import { h, logo } from "../ui.js";
+import { api } from "../api.js";
 
-export function render({ api, onLogin }) {
+let primeiroAcesso = false;
+export const setPrimeiroAcesso = (v) => (primeiroAcesso = v);
+
+export async function render({ onLogin }) {
   const erro = h("div", { class: "form-error", role: "alert", hidden: true });
-  const btn = h("button", { class: "btn btn-primary btn-block", type: "submit" }, "Entrar");
+  const btn = h("button", { class: "btn btn-primary btn-block", type: "submit" }, primeiroAcesso ? "Criar administrador e entrar" : "Entrar");
+  const nome = h("input", { name: "nome", autocomplete: "name", required: true, placeholder: "Seu nome" });
   const email = h("input", { name: "email", type: "email", autocomplete: "username", required: true, placeholder: "voce@empresa.com" });
-  const senha = h("input", { name: "senha", type: "password", autocomplete: "current-password", required: true, placeholder: "••••••" });
+  const senha = h("input", { name: "senha", type: "password", autocomplete: primeiroAcesso ? "new-password" : "current-password", required: true, minlength: primeiroAcesso ? 8 : null, placeholder: "••••••••" });
 
-  const entrar = async (e) => {
-    e?.preventDefault();
+  const enviar = async (e) => {
+    e.preventDefault();
     erro.hidden = true;
     btn.disabled = true;
-    btn.textContent = "Entrando…";
     try {
-      const u = await api.login(email.value, senha.value);
-      onLogin(u);
+      const r = primeiroAcesso
+        ? await api.post("/api/auth/primeiro-acesso", { nome: nome.value, email: email.value, senha: senha.value })
+        : await api.post("/api/auth/login", { email: email.value, senha: senha.value });
+      primeiroAcesso = false;
+      onLogin(r.usuario);
     } catch (err) {
       erro.textContent = err.message;
       erro.hidden = false;
       btn.disabled = false;
-      btn.textContent = "Entrar";
     }
   };
 
-  const preencher = (e, s) => () => {
-    email.value = e;
-    senha.value = s;
-    entrar();
-  };
-
-  return h(
-    "div",
-    { class: "login-page" },
-    h(
-      "section",
-      { class: "login-art", "aria-hidden": "true" },
+  return h("div", { class: "login-page" },
+    h("section", { class: "login-art", "aria-hidden": "true" },
       h("div", { class: "login-art-inner" },
-        h("p", { class: "eyebrow" }, "Outlet · Moda"),
-        h("h2", {}, "Estoque certo, no CD certo, na hora certa."),
-        h("p", {}, "Cadastre produtos, acompanhe saldos por centro de distribuição e veja o que mais sai e o que está acabando."),
-        h("div", { class: "hangers" }, ...["#e2725b", "#f6f1e9", "#c9a96e", "#8fb3d9", "#e9a8b8"].map((c, i) =>
-          h("span", { class: "tag-swatch", style: { background: c, transform: `rotate(${(i - 2) * 6}deg)` } })
-        ))
+        h("p", { class: "eyebrow" }, "Lotes · Paletes · Unidades"),
+        h("h2", {}, "Cada item conferido, identificado e no lugar certo."),
+        h("p", {}, "Importe a planilha do fornecedor, confira palete por palete e acompanhe cada unidade da quarentena até a liberação."),
+        h("div", { class: "boxes" }, ...[0, 1, 2, 3, 4, 5].map((i) => h("span", { class: "box", style: { animationDelay: `${i * 0.08}s` } })))
       )
     ),
-    h(
-      "section",
-      { class: "login-form-wrap" },
-      h(
-        "form",
-        { class: "login-card", onsubmit: entrar },
-        h("div", { class: "brand brand-lg" }, logo(48), h("div", {}, h("strong", {}, "DM Logístic"), h("small", {}, "Controle de estoque e logística"))),
-        h("h1", {}, "Entrar"),
+    h("section", { class: "login-form-wrap" },
+      h("form", { class: "login-card", onsubmit: enviar },
+        h("div", { class: "brand brand-lg" }, logo(48), h("div", {}, h("strong", {}, "DM Logística"), h("small", {}, "Recebimento, conferência e estoque"))),
+        h("h1", {}, primeiroAcesso ? "Primeiro acesso" : "Entrar"),
+        primeiroAcesso && h("p", { class: "muted" }, "Nenhum usuário cadastrado ainda. Crie agora o administrador do sistema."),
+        primeiroAcesso && h("label", { class: "field" }, h("span", { class: "field-label" }, "Nome"), nome),
         h("label", { class: "field" }, h("span", { class: "field-label" }, "E-mail"), email),
-        h("label", { class: "field" }, h("span", { class: "field-label" }, "Senha"), senha),
+        h("label", { class: "field" }, h("span", { class: "field-label" }, primeiroAcesso ? "Senha (mínimo 8 caracteres)" : "Senha"), senha),
         erro,
-        btn,
-        api.modo === "demo" &&
-          h(
-            "div",
-            { class: "demo-access" },
-            h("p", { class: "muted" }, "Acesso de demonstração (senha demo123):"),
-            h("div", { class: "demo-buttons" },
-              h("button", { type: "button", class: "btn btn-ghost", onclick: preencher("gerente@dmlogistic.com", "demo123") }, "Entrar como Gerente"),
-              h("button", { type: "button", class: "btn btn-ghost", onclick: preencher("funcionario@dmlogistic.com", "demo123") }, "Entrar como Funcionário")
-            )
-          )
+        btn
       )
     )
   );

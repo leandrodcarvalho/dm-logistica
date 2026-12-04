@@ -1,8 +1,12 @@
 {
-  "appId": "br.com.dmlogistic.app",
-  "appName": "DM Logístic",
+  "appId": "br.com.dmlogistica.app",
+  "appName": "DM Logística",
   "webDir": "app",
-  "backgroundColor": "#1f1b2e",
+  "backgroundColor": "#1b2233",
+  "server": {
+    "url": "https://dm-logistica.pages.dev",
+    "cleartext": false
+  },
   "android": { "allowMixedContent": false },
   "ios": { "contentInset": "automatic" }
 }

@@ -1,8 +1,11 @@
-import { h, pageHeader, field, formData, modal, toast, badge, select, confirmar } from "../ui.js";
+import { h, pageHeader, field, formData, modal, toast, badge } from "../ui.js";
+import { api } from "../api.js";
+
+const PERM = { lotes: "lotes", importar: "importar planilha", conferir: "conferir/receber", classificar: "testar e classificar", liberar: "liberar/reprovar", enderecar: "endereçar", financeiro: "ver custos", fornecedores: "fornecedores", estornar: "desfazer recebimentos", "*": "tudo, inclusive usuários e configurações" };
 
 export async function render(ctx) {
-  const usuarios = await ctx.api.listarUsuarios();
-  const demo = ctx.api.modo === "demo";
+  const { usuarios, funcoes } = await api.get("/api/usuarios");
+  const nomeFuncao = Object.fromEntries(funcoes.map((f) => [f.id, f.nome]));
 
   function editar(u = {}) {
     const novo = !u.id;
@@ -12,10 +15,11 @@ export async function render(ctx) {
       onsubmit: async (e) => {
         e.preventDefault();
         const d = formData(form);
+        d.funcoes = funcoes.map((f) => f.id).filter((id) => form.elements["f_" + id].checked);
         btn.disabled = true;
         try {
-          await ctx.api.salvarUsuario({ ...(u.id ? { id: u.id } : {}), ...d, email: d.email || u.email });
-          toast(novo ? "Usuário criado." : "Usuário atualizado.");
+          novo ? await api.post("/api/usuarios", d) : await api.put(`/api/usuarios/${u.id}`, d);
+          toast(novo ? "Usuário criado. Ele deverá trocar a senha no primeiro acesso." : "Usuário atualizado.");
           m.close();
           ctx.refresh();
         } catch (err) {
@@ -25,38 +29,28 @@ export async function render(ctx) {
       },
     },
       field("Nome", h("input", { name: "nome", required: true, value: u.nome || "" })),
-      field("E-mail", h("input", { name: "email", type: "email", required: true, value: u.email || "", disabled: !novo })),
-      field("Perfil", select("perfil", [["funcionario", "Funcionário"], ["gerente", "Gerencial"]], u.perfil || "funcionario"), { hint: "Gerencial: tudo. Funcionário: estoque, movimentações e consulta de produtos." }),
-      demo && field(novo ? "Senha" : "Nova senha (opcional)", h("input", { name: "senha", type: "password", minlength: 6, required: novo, autocomplete: "new-password" })),
-      h("label", { class: "check field-full" }, h("input", { type: "checkbox", name: "ativo", checked: u.ativo !== false }), " Acesso ativo"),
+      field("E-mail (login)", h("input", { name: "email", type: "email", required: novo, disabled: !novo, value: u.email || "" })),
+      field(novo ? "Senha inicial" : "Redefinir senha (opcional)", h("input", { name: "senha", type: "password", minlength: 8, required: novo, autocomplete: "new-password" }), { hint: "Mínimo 8 caracteres. O usuário troca no primeiro acesso." }),
+      h("label", { class: "check" }, h("input", { type: "checkbox", name: "ativo", checked: u.ativo !== false }), " Acesso ativo"),
+      h("fieldset", { class: "field-full funcoes" }, h("legend", { class: "field-label" }, "Funções (pode marcar mais de uma)"),
+        funcoes.map((f) => h("label", { class: "check funcao" }, h("input", { type: "checkbox", name: "f_" + f.id, checked: (u.funcoes || ["recebimento"]).includes(f.id) }),
+          h("span", {}, h("strong", {}, f.nome), h("small", { class: "muted block" }, f.permissoes.map((p) => PERM[p] || p).join(", ")))))),
       h("div", { class: "form-actions field-full" }, h("button", { type: "button", class: "btn btn-ghost", onclick: () => m.close() }, "Cancelar"), btn)
     );
     const m = modal(novo ? "Novo usuário" : `Editar ${u.nome}`, form, { wide: true });
   }
 
-  const resetar = async () => {
-    if (!(await confirmar("Isso apaga tudo o que foi feito neste navegador e recria os dados de exemplo. Continuar?"))) return;
-    await ctx.api.resetarDemo();
-    toast("Dados de demonstração recriados.");
-    location.hash = "#/painel";
-    location.reload();
-  };
-
   return h("div", {},
-    pageHeader("Usuários", "Quem acessa o sistema e com qual perfil.",
-      demo && h("button", { class: "btn btn-ghost", onclick: resetar }, "Resetar dados demo"),
-      h("button", { class: "btn btn-primary", onclick: () => (demo ? editar() : toast("Crie o usuário no Supabase: Authentication > Users > Add user. Depois ajuste o perfil aqui.", "info")) }, "+ Novo usuário")),
-    h("div", { class: "card card-flush" }, h("div", { class: "table-wrap" },
-      h("table", { class: "table" },
-        h("thead", {}, h("tr", {}, h("th", {}, "Nome"), h("th", {}, "E-mail"), h("th", {}, "Perfil"), h("th", {}, "Acesso"), h("th", {}, ""))),
-        h("tbody", {}, usuarios.map((u) => h("tr", {},
-          h("td", {}, h("strong", {}, u.nome), u.id === ctx.user.id && h("small", { class: "muted" }, " (você)")),
-          h("td", {}, u.email),
-          h("td", {}, h("span", { class: `perfil perfil-${u.perfil}` }, u.perfil === "gerente" ? "Gerencial" : "Funcionário")),
-          h("td", {}, u.ativo ? badge("Ativo", "good") : badge("Bloqueado", "neutral")),
-          h("td", { class: "actions" }, h("button", { class: "btn btn-sm btn-ghost", onclick: () => editar(u) }, "Editar"))
-        )))
-      )
-    ))
+    pageHeader("Usuários", "Quem acessa o sistema e o que cada um pode fazer.", h("button", { class: "btn btn-primary", onclick: () => editar() }, "+ Novo usuário")),
+    h("div", { class: "card card-flush" }, h("div", { class: "table-wrap" }, h("table", { class: "table" },
+      h("thead", {}, h("tr", {}, h("th", {}, "Nome"), h("th", {}, "E-mail"), h("th", {}, "Funções"), h("th", {}, "Acesso"), h("th", {}, ""))),
+      h("tbody", {}, usuarios.map((u) => h("tr", {},
+        h("td", { class: "strong" }, u.nome, u.id === ctx.user.id && h("small", { class: "muted" }, " (você)")),
+        h("td", {}, u.email),
+        h("td", {}, u.funcoes.map((f) => h("span", { class: "tag" }, nomeFuncao[f] || f))),
+        h("td", {}, u.ativo ? badge("Ativo", "good") : badge("Bloqueado", "neutral"), u.trocar_senha && h("small", { class: "muted block" }, "senha provisória")),
+        h("td", { class: "actions" }, h("button", { class: "btn btn-sm btn-ghost", onclick: () => editar(u) }, "Editar"))
+      )))
+    )))
   );
 }

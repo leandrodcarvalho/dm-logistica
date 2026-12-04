@@ -1,177 +1,91 @@
-import { h, num, brl, pageHeader, select, statusEstoque, dataCurta, showTip, hideTip, esc, emptyState } from "../ui.js";
-import { carregarBase } from "./dados.js";
-import { CORES_HEX } from "../seed.js";
+import { h, num, pageHeader, emptyState, kpi, progresso, badge, dataHora, dataCurta, showTip, hideTip, pode } from "../ui.js";
+import { api } from "../api.js";
+import { STATUS_LOTE } from "./lotes.js";
 
-const DIA = 86400000;
+const ACOES = {
+  recebida: "recebeu", classificada: "classificou", liberada: "liberou para venda", reprovada: "reprovou", recebimento_desfeito: "desfez o recebimento de",
+  planilha_importada: "importou a planilha do", conferencia_encerrada: "encerrou a conferência do", criado: "cadastrou", palete_concluir: "concluiu o palete",
+  palete_pausar: "pausou o palete", palete_iniciar: "abriu o palete", pendencia_registrada: "registrou pendência em", pendencia_resolvida: "resolveu pendência de", endereco_alterado: "endereçou",
+};
 
 export async function render(ctx) {
-  const dias = Number(ctx.params.get("dias") || 30);
-  const cdFiltro = ctx.params.get("cd") || "";
-  const agora = Date.now();
-  const inicio = new Date(agora - dias * DIA);
-  inicio.setHours(0, 0, 0, 0);
-  const inicioAnterior = new Date(inicio.getTime() - dias * DIA);
-
-  const [base, movs] = await Promise.all([carregarBase(ctx.api), ctx.api.listarMovimentacoes({ desde: inicioAnterior.toISOString() })]);
-  const { produtos, centros, prodMap, saldo } = base;
-  const cds = centros.filter((c) => c.ativo && (!cdFiltro || c.id === cdFiltro));
-  const ativos = produtos.filter((p) => p.ativo);
-
-  // ---------- Cálculos ----------
-  const saidas = movs.filter((m) => m.tipo === "saida" && (!cdFiltro || m.centro_origem_id === cdFiltro));
-  const noPeriodo = saidas.filter((m) => new Date(m.criado_em) >= inicio);
-  const anterior = saidas.filter((m) => new Date(m.criado_em) < inicio);
-  const unidadesSaida = noPeriodo.reduce((s, m) => s + m.quantidade, 0);
-  const unidadesAnterior = anterior.reduce((s, m) => s + m.quantidade, 0);
-  const receitaPeriodo = noPeriodo.reduce((s, m) => s + m.quantidade * (prodMap.get(m.produto_id)?.preco_outlet || 0), 0);
-
-  let unidades = 0, valor = 0;
-  const linhasBaixa = [];
-  const saidaPorProdCd = new Map();
-  for (const m of noPeriodo) {
-    const k = `${m.produto_id}|${m.centro_origem_id}`;
-    saidaPorProdCd.set(k, (saidaPorProdCd.get(k) || 0) + m.quantidade);
-  }
-  for (const p of ativos) {
-    for (const c of cds) {
-      const q = saldo.get(`${p.id}|${c.id}`) || 0;
-      unidades += q;
-      valor += q * p.preco_outlet;
-      if (q <= p.estoque_minimo) {
-        const mediaDia = (saidaPorProdCd.get(`${p.id}|${c.id}`) || 0) / dias;
-        linhasBaixa.push({ p, c, q, cobertura: mediaDia > 0 ? q / mediaDia : Infinity, mediaDia });
-      }
-    }
-  }
-  linhasBaixa.sort((a, b) => a.q - b.q || a.cobertura - b.cobertura || b.mediaDia - a.mediaDia);
-
-  // Top produtos (agrupa por SKU)
-  const porSku = new Map();
-  for (const m of noPeriodo) porSku.set(m.produto_id, (porSku.get(m.produto_id) || 0) + m.quantidade);
-  const top = [...porSku.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([id, q]) => ({ p: prodMap.get(id), q })).filter((x) => x.p);
-
-  // Por categoria
-  const porCat = new Map();
-  for (const m of noPeriodo) {
-    const cat = prodMap.get(m.produto_id)?.categoria || "Outros";
-    porCat.set(cat, (porCat.get(cat) || 0) + m.quantidade);
-  }
-  const cats = [...porCat.entries()].sort((a, b) => b[1] - a[1]);
-
-  // Por dia
-  const serie = [];
-  for (let t = inicio.getTime(); t <= agora; t += DIA) serie.push({ d: new Date(t), q: 0 });
-  for (const m of noPeriodo) {
-    const i = Math.floor((new Date(m.criado_em) - inicio) / DIA);
-    if (serie[i]) serie[i].q += m.quantidade;
-  }
-
-  // ---------- Filtros ----------
-  const diasSel = select("dias", [["7", "Últimos 7 dias"], ["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"]], String(dias), { "aria-label": "Período" });
-  const cdSel = select("cd", [["", "Todos os CDs"], ...centros.filter((c) => c.ativo).map((c) => [c.id, `${c.codigo} — ${c.nome}`])], cdFiltro, { "aria-label": "Centro de distribuição" });
-  const aplicar = () => ctx.navigate(`painel?dias=${diasSel.value}${cdSel.value ? `&cd=${cdSel.value}` : ""}`);
-  diasSel.addEventListener("change", aplicar);
-  cdSel.addEventListener("change", aplicar);
-
-  // ---------- KPIs ----------
-  const delta = unidadesAnterior ? Math.round(((unidadesSaida - unidadesAnterior) / unidadesAnterior) * 100) : null;
-  const kpi = (rotulo, valor, extra, href) =>
-    h(href ? "a" : "div", { class: "card kpi", href }, h("span", { class: "kpi-label" }, rotulo), h("strong", { class: "kpi-value" }, valor), extra && h("span", { class: "kpi-extra" }, extra));
-  const zerados = linhasBaixa.filter((l) => l.q === 0).length;
+  const d = await api.get("/api/painel");
+  const s = d.situacao;
+  const aguardando = d.quarentena_por_classe.aguardando || 0;
 
   const kpis = h("div", { class: "kpi-grid" },
-    kpi("Saídas no período", `${num(unidadesSaida)} un.`,
-      delta === null ? "sem período anterior" : h("span", { class: delta >= 0 ? "txt-good" : "txt-critical" }, `${delta >= 0 ? "▲" : "▼"} ${Math.abs(delta)}% vs. ${dias} dias anteriores`)),
-    kpi("Valor das saídas", brl(receitaPeriodo), "pelo preço outlet"),
-    kpi("Unidades em estoque", num(unidades), `${num(ativos.length)} SKUs ativos · ${cds.length} CD(s)`),
-    kpi("Valor em estoque", brl(valor), "pelo preço outlet"),
-    kpi("Itens em baixa", num(linhasBaixa.length), h("span", { class: zerados ? "txt-critical" : "" }, `${zerados} zerado(s)`), `#/estoque?status=baixo${cdFiltro ? `&cd=${cdFiltro}` : ""}`)
+    kpi("Estoque físico", num(d.estoque_fisico), "unidades recebidas", "#/estoque?situacao="),
+    kpi("Em quarentena", num(s.quarentena || 0), `${num(aguardando)} aguardando teste`, "#/estoque?situacao=quarentena"),
+    kpi("Com pendência", num(d.unidades_com_pendencia), `${num(d.pendencias_abertas)} pendência(s) aberta(s)`, "#/pendencias"),
+    kpi("Disponíveis para venda", num(s.disponivel || 0), `${num(s.reprovado || 0)} reprovada(s)`, "#/estoque?situacao=disponivel"),
+    kpi("Recebidos hoje", num(d.recebidos_hoje), "unidades conferidas")
   );
 
-  // ---------- Gráficos ----------
-  const maxTop = Math.max(1, ...top.map((t) => t.q));
-  const topChart = top.length
-    ? h("ol", { class: "hbars" }, top.map(({ p, q }, i) =>
-        h("li", {
-          class: "hbar-row",
-          onmousemove: (e) => showTip(e, `<strong>${esc(p.nome)}</strong><br>${esc(p.sku)} · ${esc(p.tamanho)} · ${esc(p.cor)}<br><b>${num(q)}</b> un. · ${brl(q * p.preco_outlet)}`),
-          onmouseleave: hideTip,
-        },
-          h("span", { class: "hbar-rank" }, i + 1),
-          h("span", { class: "hbar-label" }, h("span", { class: "swatch swatch-sm", style: { background: CORES_HEX[p.cor] || "#ccc" } }), h("span", {}, p.nome, h("small", { class: "muted" }, ` ${p.tamanho} · ${p.cor}`))),
-          h("span", { class: "hbar-track" }, h("span", { class: "hbar-fill", style: { width: `${(q / maxTop) * 100}%` } })),
-          h("span", { class: "hbar-value" }, num(q))
-        )))
-    : emptyState("Sem saídas no período.");
+  const lotes = d.lotes_abertos.length
+    ? h("ul", { class: "lote-lista" }, d.lotes_abertos.map((l) => h("li", {},
+        h("a", { href: `#/lotes/${l.id}`, class: "lote-item" },
+          h("div", { class: "lote-item-top" }, h("strong", {}, `Lote ${l.numero}`), h("span", { class: "muted small" }, l.fornecedor || ""), badge(...STATUS_LOTE[l.status])),
+          l.previstos ? progresso(l.recebidos, l.previstos) : h("span", { class: "muted small" }, "Planilha ainda não importada"),
+          h("span", { class: "muted small" }, `${l.paletes_concluidos}/${l.paletes} paletes concluídos${l.excedentes ? ` · ${l.excedentes} excedente(s)` : ""}`)))))
+    : emptyState("Nenhum lote em aberto.");
 
-  const maxCat = Math.max(1, ...cats.map((c) => c[1]));
-  const catChart = cats.length
-    ? h("ul", { class: "hbars hbars-compact" }, cats.map(([cat, q]) =>
-        h("li", { class: "hbar-row", onmousemove: (e) => showTip(e, `<strong>${esc(cat)}</strong><br><b>${num(q)}</b> un. (${Math.round((q / unidadesSaida) * 100)}%)`), onmouseleave: hideTip },
-          h("span", { class: "hbar-label" }, cat),
-          h("span", { class: "hbar-track" }, h("span", { class: "hbar-fill", style: { width: `${(q / maxCat) * 100}%` } })),
-          h("span", { class: "hbar-value" }, num(q)))))
-    : emptyState("Sem saídas no período.");
+  // Série dos últimos 14 dias
+  const serie = [];
+  for (let i = 13; i >= 0; i--) {
+    const dia = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+    serie.push({ dia, n: d.recebidos_por_dia.find((r) => r.dia === dia)?.n || 0 });
+  }
 
-  const baixaTabela = linhasBaixa.length
-    ? h("div", { class: "table-wrap" }, h("table", { class: "table table-compact" },
-        h("thead", {}, h("tr", {}, h("th", {}, "Produto"), h("th", {}, "CD"), h("th", { class: "num" }, "Saldo"), h("th", { class: "num hide-sm" }, "Mín."), h("th", { class: "num hide-sm" }, "Cobertura"), h("th", {}, "Status"))),
-        h("tbody", {}, linhasBaixa.slice(0, 12).map(({ p, c, q, cobertura }) => h("tr", {},
-          h("td", {}, h("strong", {}, p.nome), h("small", { class: "muted block" }, `${p.sku} · ${p.tamanho} · ${p.cor}`)),
-          h("td", { class: "nowrap" }, c.codigo),
-          h("td", { class: "num strong" }, num(q)),
-          h("td", { class: "num muted hide-sm" }, p.estoque_minimo),
-          h("td", { class: "num hide-sm" }, q === 0 ? "—" : cobertura === Infinity ? "sem giro" : `${Math.max(1, Math.round(cobertura))} dia(s)`),
-          h("td", {}, statusEstoque(q, p.estoque_minimo))
-        )))),
-        linhasBaixa.length > 12 && h("a", { class: "table-foot link", href: `#/estoque?status=baixo${cdFiltro ? `&cd=${cdFiltro}` : ""}` }, `Ver todos os ${linhasBaixa.length} itens em baixa →`))
-    : emptyState("Nenhum item abaixo do mínimo. 🎉");
+  const atividade = d.atividade.length
+    ? h("ul", { class: "hist" }, d.atividade.map((e) => h("li", {},
+        h("strong", {}, e.usuario_nome || "Sistema"), ` ${ACOES[e.acao] || e.acao.replace(/_/g, " ")} `,
+        e.detalhes?.codigo || (e.entidade === "lote" ? "lote" : e.entidade === "palete" ? "" : ""),
+        e.detalhes?.descricao ? ` · ${e.detalhes.descricao}` : "",
+        h("span", { class: "muted small block" }, dataHora(e.criado_em)))))
+    : emptyState("Sem atividade ainda.");
 
   return h("div", {},
-    pageHeader("Painel gerencial", `Olá, ${ctx.user.nome.split(" ")[0]}. Visão de ${dias} dias${cdFiltro ? ` · ${base.cdMap.get(cdFiltro)?.codigo}` : " · todos os CDs"}.`, diasSel, cdSel),
+    pageHeader("Painel", `Olá, ${ctx.user.nome.split(" ")[0]}.`,
+      pode(ctx.user, "conferir") && h("a", { class: "btn btn-primary", href: "#/conferencia" }, "Ir para a conferência")),
     kpis,
     h("div", { class: "dash-grid" },
-      h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Mais vendidos"), h("span", { class: "muted" }, "unidades que saíram do estoque")), topChart),
-      h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Em baixa"), h("span", { class: "muted" }, "saldo ≤ mínimo, mais críticos primeiro")), baixaTabela),
-      h("section", { class: "card span-2" }, h("div", { class: "card-head" }, h("h2", {}, "Saídas por dia"), h("span", { class: "muted" }, "unidades")), colunas(serie)),
-      h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Saídas por categoria"), h("span", { class: "muted" }, "unidades")), catChart)
+      h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Lotes em aberto"), h("a", { class: "link small", href: "#/lotes" }, "Ver todos →")), lotes),
+      h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Unidades recebidas por dia"), h("span", { class: "muted small" }, "últimos 14 dias")), colunas(serie)),
+      h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Quarentena por classe")), barrasClasse(d.quarentena_por_classe)),
+      h("section", { class: "card" }, h("div", { class: "card-head" }, h("h2", {}, "Atividade recente")), atividade)
     )
   );
 }
 
-// Gráfico de colunas em SVG (uma série), com tooltip por coluna.
-function colunas(serie) {
-  const W = 760, H = 220, pl = 36, pr = 8, pt = 12, pb = 26;
-  const max = Math.max(1, ...serie.map((s) => s.q));
-  const passo = Math.pow(10, Math.floor(Math.log10(max)));
-  const topo = Math.ceil(max / passo) * passo;
-  const iw = W - pl - pr, ih = H - pt - pb;
-  const bw = iw / serie.length;
-  const gap = Math.min(6, Math.max(2, bw * 0.25));
-  const y = (v) => pt + ih - (v / topo) * ih;
-  const ticks = [0, topo / 2, topo];
-  const cadaLabel = Math.ceil(serie.length / 10);
+function barrasClasse(q) {
+  const itens = [["aguardando", "Aguardando teste"], ["A", "Classe A"], ["B", "Classe B"], ["C", "Classe C"], ["D", "Classe D (não apto)"]];
+  const max = Math.max(1, ...itens.map(([k]) => q[k] || 0));
+  if (!Object.values(q).some(Boolean)) return emptyState("Nada em quarentena.");
+  return h("ul", { class: "hbars hbars-compact" }, itens.map(([k, rot]) =>
+    h("li", { class: "hbar-row" }, h("span", { class: "hbar-label" }, rot), h("span", { class: "hbar-track" }, h("span", { class: "hbar-fill", style: { width: `${((q[k] || 0) / max) * 100}%` } })), h("span", { class: "hbar-value" }, num(q[k] || 0)))));
+}
 
-  let svg = `<svg viewBox="0 0 ${W} ${H}" class="colchart" role="img" aria-label="Saídas por dia">`;
-  for (const t of ticks) svg += `<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" class="${t ? "grid" : "axis"}"/><text x="${pl - 6}" y="${y(t) + 4}" text-anchor="end" class="tick">${num(Math.round(t))}</text>`;
+function colunas(serie) {
+  const W = 640, H = 200, pl = 34, pr = 8, pt = 12, pb = 26;
+  const max = Math.max(1, ...serie.map((s) => s.n));
+  const passo = Math.pow(10, Math.floor(Math.log10(max)));
+  const topo = Math.max(1, Math.ceil(max / passo) * passo);
+  const iw = W - pl - pr, ih = H - pt - pb, bw = iw / serie.length, gap = Math.max(4, bw * 0.3);
+  const y = (v) => pt + ih - (v / topo) * ih;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="colchart" role="img" aria-label="Unidades recebidas por dia">`;
+  for (const t of [0, topo / 2, topo]) svg += `<line x1="${pl}" x2="${W - pr}" y1="${y(t)}" y2="${y(t)}" class="${t ? "grid" : "axis"}"/><text x="${pl - 6}" y="${y(t) + 4}" text-anchor="end" class="tick">${num(Math.round(t))}</text>`;
   serie.forEach((s, i) => {
-    const x = pl + i * bw + gap / 2;
-    const w = Math.max(1, bw - gap);
-    const top = y(s.q);
-    const hgt = pt + ih - top;
-    const r = Math.min(4, w / 2, hgt);
-    if (s.q > 0) svg += `<path class="bar" d="M${x},${pt + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + w - r} Q${x + w},${top} ${x + w},${top + r} V${pt + ih} Z"/>`;
+    const x = pl + i * bw + gap / 2, w = bw - gap, top = y(s.n), hgt = pt + ih - top, r = Math.min(4, w / 2, hgt);
+    if (s.n > 0) svg += `<path class="bar" d="M${x},${pt + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + w - r} Q${x + w},${top} ${x + w},${top + r} V${pt + ih} Z"/>`;
     svg += `<rect class="hit" x="${pl + i * bw}" y="${pt}" width="${bw}" height="${ih}" data-i="${i}"/>`;
-    if (i % cadaLabel === 0) svg += `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle" class="tick">${dataCurta(s.d)}</text>`;
+    if (i % 2 === 1) svg += `<text x="${x + w / 2}" y="${H - 8}" text-anchor="middle" class="tick">${dataCurta(s.dia + "T12:00:00")}</text>`;
   });
-  svg += "</svg>";
-  const el = h("div", { class: "colchart-wrap", html: svg });
+  const el = h("div", { class: "colchart-wrap", html: svg + "</svg>" });
   el.addEventListener("mousemove", (e) => {
     const i = e.target.dataset?.i;
     if (i === undefined) return hideTip();
-    const s = serie[i];
     el.querySelectorAll(".hit").forEach((r) => r.classList.toggle("on", r.dataset.i === i));
-    showTip(e, `<strong>${s.d.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })}</strong><br><b>${num(s.q)}</b> un. saíram`);
+    showTip(e, `<strong>${new Date(serie[i].dia + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })}</strong><br><b>${num(serie[i].n)}</b> unidade(s) recebida(s)`);
   });
   el.addEventListener("mouseleave", () => { hideTip(); el.querySelectorAll(".hit").forEach((r) => r.classList.remove("on")); });
   return el;
